@@ -895,6 +895,48 @@ def test_main_apply_replaces_existing_lazy_modules(
     )
 
 
+@pytest.mark.parametrize("mode", ["list", "tuple", "set", "native", "dynamic"])
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        '__lazy_modules__ = ["decimal"]; sentinel = 42',
+        'é = 42; __lazy_modules__ = ["decimal"]',
+        '__lazy_modules__ = [\n    "decimal",\n]; sentinel = 42',
+        'sentinel = 42; \\\n__lazy_modules__ = ["decimal"]',
+        '__lazy_modules__ = sentinel = ["decimal"]',
+        '__lazy_modules__ = ["decimal"]  # keep this comment',
+    ],
+)
+def test_main_apply_preserves_shared_assignment(
+    tmp_path: Path,
+    mode: str,
+    declaration: str,
+) -> None:
+    path = tmp_path / "mod.py"
+    source = f"{declaration}\nimport decimal\n\ndef f(): return decimal.Decimal\n"
+    path.write_text(source, encoding="utf-8")
+
+    main([f"--apply={mode}", str(path)])
+    assert path.read_text(encoding="utf-8") == source
+
+
+def test_main_apply_preserves_code_after_duplicate_assignments(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "mod.py"
+    declarations = (
+        '__lazy_modules__ = [\n    "decimal",\n]\n__lazy_modules__ = ["decimal"]\n'
+    )
+    body = "import decimal\nsentinel = 42\n\ndef f(): return decimal.Decimal\n"
+    path.write_text(declarations + body, encoding="utf-8")
+
+    _run_main_and_assert_no_output(["--apply=tuple", str(path)], capsys)
+    assert (
+        path.read_text(encoding="utf-8") == f'__lazy_modules__ = ("decimal",)\n{body}'
+    )
+
+
 def test_main_apply_omits_parents_of_dotted_import(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
