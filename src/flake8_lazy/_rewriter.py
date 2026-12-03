@@ -113,6 +113,26 @@ def _is_lazy_modules_assignment(node: ast.stmt) -> bool:
             return False
 
 
+def _editable_lazy_assignments(
+    tree: ast.Module, lines: list[str]
+) -> list[ast.stmt] | None:
+    """Return declarations, or None if a whole-line edit could change other code."""
+    assignments = [stmt for stmt in tree.body if _is_lazy_modules_assignment(stmt)]
+    for stmt in assignments:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) > 1:
+            return None
+        if _code_before(stmt, lines):
+            return None
+        if stmt.lineno > 1 and lines[stmt.lineno - 2].rstrip("\r\n").endswith("\\"):
+            return None
+        assert stmt.end_lineno is not None
+        assert stmt.end_col_offset is not None
+        suffix = lines[stmt.end_lineno - 1].encode()[stmt.end_col_offset :].strip()
+        if suffix not in {b"", b";"}:
+            return None
+    return assignments
+
+
 def _first_non_comment_non_string_line(source: str) -> int | None:
     stream = io.StringIO(source)
     for token_info in tokenize.generate_tokens(stream.readline):
@@ -221,11 +241,10 @@ def _rewrite_lazy_modules_source(
     newline = "\r\n" if "\r\n" in source else "\n"
     lines = io.StringIO(source, newline="").readlines()
 
+    assignments = _editable_lazy_assignments(tree, lines)
+    if assignments is None:
+        return source
     _remove_native_lazy_prefixes(tree, lines)
-
-    assignments = [
-        statement for statement in tree.body if _is_lazy_modules_assignment(statement)
-    ]
 
     if not modules:
         # When no modules are recommended, remove any existing declarations
@@ -252,13 +271,13 @@ def _rewrite_lazy_modules_source(
     )
 
     if assignments:
+        for statement in reversed(assignments[1:]):
+            del lines[statement.lineno - 1 : statement.end_lineno]
+
         first_assignment = assignments[0]
         lines[first_assignment.lineno - 1 : first_assignment.end_lineno] = [
             f"{assignment_line}{newline}",
         ]
-
-        for statement in reversed(assignments[1:]):
-            del lines[statement.lineno - 1 : statement.end_lineno]
 
         return "".join(lines)
 
@@ -349,14 +368,15 @@ def _rewrite_native_lazy_source(
     tree = ast.parse(source)
     assert isinstance(tree, ast.Module)
     newline = "\r\n" if "\r\n" in source else "\n"
-    lines = list(source.splitlines(keepends=True))
+    lines = io.StringIO(source, newline="").readlines()
+    assignments = _editable_lazy_assignments(tree, lines)
+    if assignments is None:
+        return source
     modules_set = set(modules)
 
     # (start, end, replacement) with 1-based inclusive line numbers.
     edits: list[tuple[int, int, list[str]]] = [
-        (stmt.lineno, stmt.end_lineno or stmt.lineno, [])
-        for stmt in tree.body
-        if _is_lazy_modules_assignment(stmt)
+        (stmt.lineno, stmt.end_lineno or stmt.lineno, []) for stmt in assignments
     ]
 
     for node in collect_top_level_imports(tree):
@@ -406,9 +426,10 @@ def _rewrite_dynamic_lazy_source(source: str) -> str:
     newline = "\r\n" if "\r\n" in source else "\n"
     lines = io.StringIO(source, newline="").readlines()
 
+    assignments = _editable_lazy_assignments(tree, lines)
+    if assignments is None:
+        return source
     _remove_native_lazy_prefixes(tree, lines)
-
-    assignments = [stmt for stmt in tree.body if _is_lazy_modules_assignment(stmt)]
 
     alllazy_block = [
         f"class AllLazy:{newline}",
