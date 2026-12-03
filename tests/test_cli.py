@@ -496,6 +496,140 @@ def test_main_outputs_lazy_modules_format_for_relative_import(
     assert captured.err == ""
 
 
+@pytest.mark.parametrize(
+    ("relative", "absolute"),
+    [
+        (".helpers", "pkg.sub.helpers"),
+        ("..helpers.tools", "pkg.helpers.tools"),
+        (".", "pkg.sub"),
+    ],
+)
+def test_main_prefer_absolute(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    relative: str,
+    absolute: str,
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path / "src"))
+    package = tmp_path / "src" / "pkg"
+    subpackage = package / "sub"
+    subpackage.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    path = subpackage / "__init__.py"
+    source = f"from {relative} import helper\n\n\ndef f():\n    return helper\n"
+    path.write_text(source, encoding="utf-8")
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--prefer-absolute", "--format=lazy-modules", str(path)])
+    assert excinfo.value.code == 1
+    assert capsys.readouterr().out == f'{path}: __lazy_modules__ = ["{absolute}"]\n'
+
+    _run_main_and_assert_no_output(
+        ["--prefer-absolute", "--apply=list", str(path)], capsys
+    )
+    assert (
+        path.read_text(encoding="utf-8")
+        == f'__lazy_modules__ = ["{absolute}"]\n\n{source}'
+    )
+    assert collect_errors_for_file(path) == []
+
+
+def test_main_prefer_absolute_falls_back_without_package(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "mod.py"
+    path.write_text("from .helpers import helper\n", encoding="utf-8")
+
+    _run_main_and_assert_no_output(
+        ["--prefer-absolute", "--apply=list", str(path)], capsys
+    )
+    assert path.read_text(encoding="utf-8") == (
+        '__lazy_modules__ = [f"{__spec__.parent}.helpers"]\n\n'
+        "from .helpers import helper\n"
+    )
+
+
+def test_main_prefer_absolute_uses_regular_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    package = tmp_path / "code" / "proj" / "pkg"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    path = package / "mod.py"
+    source = "from .sub import helper\n"
+    path.write_text(source, encoding="utf-8")
+
+    _run_main_and_assert_no_output(
+        ["--prefer-absolute", "--apply=list", str(path)], capsys
+    )
+    assert (
+        path.read_text(encoding="utf-8")
+        == f'__lazy_modules__ = ["pkg.sub"]\n\n{source}'
+    )
+
+
+def test_prefer_absolute_config_in_parallel(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.flake8-lazy.standalone]\nprefer-absolute = true\n",
+        encoding="utf-8",
+    )
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    paths = [package / "one.py", package / "two.py"]
+    for path in paths:
+        path.write_text(
+            '__lazy_modules__ = [f"{__spec__.parent}.helpers"]\n'
+            "from .helpers import helper\n",
+            encoding="utf-8",
+        )
+        assert collect_errors_for_file(path) == []
+
+    files = [str(path) for path in paths]
+    _run_main_and_assert_no_output(["-j2", "--apply=set", *files], capsys)
+    expected = '__lazy_modules__ = {"pkg.helpers"}\nfrom .helpers import helper\n'
+    assert all(path.read_text(encoding="utf-8") == expected for path in paths)
+    _run_main_and_assert_no_output(["-j2", "--apply=set", *files], capsys)
+    assert all(path.read_text(encoding="utf-8") == expected for path in paths)
+
+    # Without the flag, entries already written as absolute names keep their
+    # spelling instead of being rewritten back to the f-string form.
+    _run_main_and_assert_no_output(
+        ["-j2", "--apply=set", "--no-prefer-absolute", *files], capsys
+    )
+    assert all(path.read_text(encoding="utf-8") == expected for path in paths)
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 15),
+    reason="Python 3.15 lazy import AST is required",
+)
+def test_main_prefer_absolute_converts_native_relative_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    path = package / "mod.py"
+    path.write_text("lazy from .helpers import helper\n", encoding="utf-8")
+
+    _run_main_and_assert_no_output(
+        ["--apply=tuple", "--prefer-absolute", str(path)], capsys
+    )
+    assert path.read_text(encoding="utf-8") == (
+        '__lazy_modules__ = ("pkg.helpers",)\n\nfrom .helpers import helper\n'
+    )
+
+
 @pytest.mark.parametrize("symlink", [False, True])
 def test_main_apply_preserves_handwritten_absolute_entries(
     tmp_path: Path,

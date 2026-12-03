@@ -54,6 +54,7 @@ _STANDALONE_KEYS = (
     "line-length",
     "jobs",
     "strict-typing",
+    "prefer-absolute",
     "exclude",
 )
 _SCRIPT_KEYS = (
@@ -208,8 +209,8 @@ def _normalize(table: dict[str, object], base: Path) -> dict[str, object]:
                 defaults["line_length"] = _non_negative_int(key, value)
             case "jobs":
                 defaults["jobs"] = _jobs(key, value)
-            case "strict-typing":
-                defaults["strict_typing"] = _bool(key, value)
+            case "strict-typing" | "prefer-absolute":
+                defaults[key.replace("-", "_")] = _bool(key, value)
             case "exclude":
                 defaults["exclude"] = _exclude_list(key, value, base)
             case _:
