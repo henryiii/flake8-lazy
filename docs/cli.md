@@ -149,6 +149,9 @@ dynamic `__lazy_modules__` is a no-op.
 
 ### Line length
 
+The `list`, `tuple`, and `set` modes convert native `lazy` imports on Python
+3.15+.
+
 For the `list`, `set`, and `tuple` modes, if the single-line assignment would
 exceed the line length (`--line-length`, default `88`, matching black/ruff), it
 is written one module per line with a trailing comma, black/ruff style:
