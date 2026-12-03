@@ -186,23 +186,27 @@ def _build_insertion_block(
 
 
 def _remove_native_lazy_prefixes(tree: ast.Module, lines: list[str]) -> None:
-    """Strip the ``lazy`` keyword prefix from natively-lazy imports (Python 3.15+).
+    """Strip ``lazy`` and any continuations before ``import`` or ``from``."""
+    starts = {
+        (node.lineno, node.col_offset) for node in collect_top_level_lazy_imports(tree)
+    }
+    if not starts:
+        return
 
-    On Python < 3.15 ``collect_top_level_lazy_imports`` returns an empty list,
-    so this is always a no-op on those versions.
-    """
-    for node in collect_top_level_lazy_imports(tree):
-        idx = node.lineno - 1
-        if 0 <= idx < len(lines):
-            line = lines[idx]
-            stripped = line.lstrip()
-            indent = line[: len(line) - len(stripped)]
-            if (
-                stripped.startswith("lazy")
-                and len(stripped) > 4
-                and stripped[4].isspace()
-            ):
-                lines[idx] = f"{indent}{stripped[4:].lstrip()}"
+    stream = io.StringIO("".join(lines), newline=None)
+    tokens = tokenize.generate_tokens(stream.readline)
+    spans = []
+    for token in tokens:
+        if token.type == tokenize.NAME and token.string == "lazy":
+            row, col = token.start
+            byte_col = len(lines[row - 1][:col].encode())
+            if (row, byte_col) in starts:
+                spans.append((token.start, next(tokens).start))
+
+    # Keep the original line indices for the assignment edits that follow.
+    for (row, col), (end_row, end_col) in reversed(spans):
+        lines[row - 1] = lines[row - 1][:col] + lines[end_row - 1][end_col:]
+        lines[row:end_row] = [""] * (end_row - row)
 
 
 def _rewrite_lazy_modules_source(
@@ -215,7 +219,7 @@ def _rewrite_lazy_modules_source(
     tree = ast.parse(source)
     assert isinstance(tree, ast.Module)
     newline = "\r\n" if "\r\n" in source else "\n"
-    lines = source.splitlines(keepends=True)
+    lines = io.StringIO(source, newline="").readlines()
 
     _remove_native_lazy_prefixes(tree, lines)
 
@@ -400,7 +404,7 @@ def _rewrite_dynamic_lazy_source(source: str) -> str:
     tree = ast.parse(source)
     assert isinstance(tree, ast.Module)
     newline = "\r\n" if "\r\n" in source else "\n"
-    lines = list(source.splitlines(keepends=True))
+    lines = io.StringIO(source, newline="").readlines()
 
     _remove_native_lazy_prefixes(tree, lines)
 
