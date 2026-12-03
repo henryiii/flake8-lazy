@@ -102,7 +102,7 @@ repos:
     hooks:
       - id: check-sdist
         args: [--inject-junk]
-        additional_dependencies: [uv_build<0.13]
+        additional_dependencies: [uv_build<0.14]
 
   - repo: https://github.com/scientific-python/cookie
     rev: 1589a99867d6cac494ac7545fe6a83108580a3ee # frozen: 2026.08.14
