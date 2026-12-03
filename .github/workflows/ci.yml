@@ -54,9 +54,8 @@ jobs:
         include:
           - python-version: "pypy-3.11"
             runs-on: ubuntu-latest
-        exclude:
-          - python-version: "3.15" # Slow to setup Python
-            runs-on: windows-latest
+          - python-version: "3.14"
+            runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -66,7 +65,6 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
 
       - uses: astral-sh/setup-uv@v10.4.0
 
@@ -81,4 +79,4 @@ jobs:
       - name: Upload coverage report
         uses: codecov/codecov-action@v7.1.1
         env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }} # zizmor: ignore[secrets-outside-env]

@@ -34,8 +34,7 @@ that can be moved to `__lazy_modules__` or declared with the `lazy` soft keyword
 ## Testing
 
 - pytest minversion 9.0; config lives in `pyproject.toml`
-- `uv run --python 3.15 pytest` requests a 3.15 alpha; it is **sticky**
-  (rewrites `.venv` to 3.15)
+- `uv run --python 3.15 pytest` updates `.venv` to Python 3.15
 - Always run `prek -a` and `nox -s pylint` before committing
 
 ## Code conventions
