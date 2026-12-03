@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         metavar="MODE",
         help="rewrite files to use the recommended lazy declarations; "
-        "MODE is list, set, native, or dynamic",
+        "MODE is list, tuple, set, native, or dynamic",
     )
     parser.add_argument(
         "--line-length",

@@ -84,11 +84,12 @@ def _process_single_file(
     is_dynamic = apply_mode == "dynamic" and info.has_dynamic_lazy_modules
     has_native_lazy = apply_mode in {
         "list",
+        "tuple",
         "set",
         "dynamic",
     } and has_native_lazy_imports(info)
     native_modules: list[str] = []
-    if has_native_lazy and apply_mode in {"list", "set"}:
+    if has_native_lazy and apply_mode in {"list", "tuple", "set"}:
         native_modules = collect_native_lazy_modules(info)
 
     noqa_map = _build_noqa_map(source)

@@ -1203,6 +1203,23 @@ def test_main_apply_set_mode_converts_native_lazy_import(
     )
 
 
+@pytest.mark.skipif(
+    sys.version_info < (3, 15),
+    reason="Python 3.15 lazy import AST is required",
+)
+def test_main_apply_tuple_mode_converts_native_lazy_import(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "mod.py"
+    path.write_text("lazy import numpy\n", encoding="utf-8")
+
+    _run_main_and_assert_no_output(["--apply=tuple", str(path)], capsys)
+    assert path.read_text(encoding="utf-8") == (
+        '__lazy_modules__ = ("numpy",)\n\nimport numpy\n'
+    )
+
+
 def test_main_apply_tuple_mode_writes_tuple_literal(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
