@@ -34,6 +34,9 @@ Try `--format=lazy-modules` to get copy-paste lines or even `--apply=list` to
 have the tool update your lazy modules automatically! For maximum laziness, try
 `--apply=dynamic`.
 
+Add `--prefer-absolute` to write fully qualified names in `__lazy_modules__`
+using the package name from the file's enclosing `__init__.py` directories.
+
 The standalone runner also reads defaults from a `[tool.flake8-lazy.standalone]`
 table in your `pyproject.toml`. A file can set its own options in a
 `[tool.flake8-lazy]` table inside a PEP 723 `# /// script` block; this also

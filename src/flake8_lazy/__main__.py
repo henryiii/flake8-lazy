@@ -56,6 +56,7 @@ def _analyze_file(
     apply_mode: str | None,
     include_errors: bool,
     strict_typing: bool,
+    prefer_absolute: bool,
 ) -> _FileAnalysis:
     _path, analysis = _process_single_file(
         path,
@@ -64,6 +65,7 @@ def _analyze_file(
         apply_mode=apply_mode,
         include_errors=include_errors,
         strict_typing=strict_typing,
+        prefer_absolute=prefer_absolute,
     )
     return analysis
 
@@ -283,6 +285,13 @@ def main(argv: list[str] | None = None) -> None:
         f"(default: {'on' if DEFAULT_STRICT_TYPING else 'off'})",
     )
     parser.add_argument(
+        "--prefer-absolute",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="use absolute names in __lazy_modules__ for relative imports "
+        "when the containing package can be inferred",
+    )
+    parser.add_argument(
         "-j",
         "--jobs",
         type=_parse_jobs,
@@ -335,6 +344,7 @@ def _run_sequential(
                 apply_mode=namespace.apply,
                 include_errors=namespace.apply is None,
                 strict_typing=namespace.strict_typing,
+                prefer_absolute=namespace.prefer_absolute,
             )
             if namespace.apply is not None:
                 analysis = _rewrite_file(
@@ -345,6 +355,7 @@ def _run_sequential(
                     exclude_modules=exclude_modules,
                     line_length=namespace.line_length,
                     strict_typing=namespace.strict_typing,
+                    prefer_absolute=namespace.prefer_absolute,
                 )
         except OSError as exc_:
             exc = exc_
@@ -410,6 +421,7 @@ def _rewrite_file(
     exclude_modules: frozenset[str],
     line_length: int,
     strict_typing: bool,
+    prefer_absolute: bool,
 ) -> _FileAnalysis | None:
     """Rewrite and reanalyze one file; return None for native output before 3.15."""
     if not _should_apply(
@@ -440,6 +452,7 @@ def _rewrite_file(
         apply_mode=apply_mode,
         include_errors=True,
         strict_typing=strict_typing,
+        prefer_absolute=prefer_absolute,
     )
 
 
@@ -453,6 +466,7 @@ def _apply_rewrites(
     exclude_modules: frozenset[str],
     line_length: int,
     strict_typing: bool,
+    prefer_absolute: bool,
 ) -> tuple[dict[Path, _FileAnalysis], dict[Path, Exception], bool]:
     """Apply rewrites sequentially in argument order."""
     found_errors = False
@@ -469,6 +483,7 @@ def _apply_rewrites(
                 exclude_modules=exclude_modules,
                 line_length=line_length,
                 strict_typing=strict_typing,
+                prefer_absolute=prefer_absolute,
             )
         except (OSError, SyntaxError, ScriptConfigError) as exc:
             errors_by_path[path] = exc
@@ -508,6 +523,7 @@ def _run_parallel(
                 apply_mode=namespace.apply,
                 include_errors=namespace.apply is None,
                 strict_typing=namespace.strict_typing,
+                prefer_absolute=namespace.prefer_absolute,
             ): path
             for path in paths
         }
@@ -532,6 +548,7 @@ def _run_parallel(
             exclude_modules=exclude_modules,
             line_length=namespace.line_length,
             strict_typing=namespace.strict_typing,
+            prefer_absolute=namespace.prefer_absolute,
         )
         if apply_errors:
             found_errors = True

@@ -70,6 +70,7 @@ def _process_single_file(
     apply_mode: str | None,
     include_errors: bool,
     strict_typing: bool = False,
+    prefer_absolute: bool = False,
 ) -> tuple[Path, _FileAnalysis]:
     """Analyze a single file for parallel execution."""
     source, settings, info, always_imported = _prepare_file_analysis(
@@ -115,7 +116,9 @@ def _process_single_file(
 
     recommended_modules.extend(native_modules)
     if apply_mode in {None, "list", "tuple", "set"}:
-        recommended_modules = _static_module_names(info, recommended_modules)
+        recommended_modules = _static_module_names(
+            info, recommended_modules, prefer_absolute=prefer_absolute
+        )
 
     return path, _FileAnalysis(
         recommended_modules=recommended_modules,
@@ -127,11 +130,16 @@ def _process_single_file(
     )
 
 
-def _static_module_names(info: ModuleInfo, modules: list[str]) -> list[str]:
+def _static_module_names(
+    info: ModuleInfo, modules: list[str], *, prefer_absolute: bool
+) -> list[str]:
     """Return sorted entries, deduplicated by absolute name.
 
-    Keep the spelling of matching entries in the last ``__lazy_modules__`` assignment.
+    Keep existing spellings unless absolute names are preferred.
     """
+    if prefer_absolute:
+        return sorted({info.absolute_name(module) for module in modules})
+
     declared: dict[str, str] = {}
     for module in info.declared_lazy_modules or ():
         declared.setdefault(info.absolute_name(module), module)
@@ -296,10 +304,11 @@ def collect_recommended_lazy_modules_for_file(
     import_preset: str = "default",
     exclude_modules: frozenset[str] = frozenset(),
     strict_typing: bool = False,
+    prefer_absolute: bool = False,
 ) -> list[str]:
     """Return a sorted ``__lazy_modules__`` recommendation for a file.
 
-    Matching entries in the file's declaration keep their spelling.
+    Matching entries keep their spelling unless ``prefer_absolute`` is set.
     """
     if import_preset not in IMPORT_PRESETS:
         valid = ", ".join(sorted(IMPORT_PRESETS))
@@ -312,7 +321,7 @@ def collect_recommended_lazy_modules_for_file(
         strict_typing=strict_typing,
     )
     modules = collect_recommended_lazy_modules(info, always_imported=always_imported)
-    return _static_module_names(info, modules)
+    return _static_module_names(info, modules, prefer_absolute=prefer_absolute)
 
 
 def collect_native_lazy_modules_for_file(path: str | Path) -> list[str]:

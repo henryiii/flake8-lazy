@@ -60,6 +60,10 @@ pass `--apply`:
       args: [--apply=list]
 ```
 
+Use `--apply=list --prefer-absolute` to write fully qualified names in
+`__lazy_modules__` using the package name from the file's enclosing
+`__init__.py` directories.
+
 ## Next steps
 
 - [Rule reference](rules.md) — all LZY error codes

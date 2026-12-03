@@ -65,14 +65,16 @@ apply = "list"
 line-length = 100
 jobs = 4
 strict-typing = true
+prefer-absolute = true
 exclude = ["tests", "*_pb2.py"]
 ```
 
 The keys must match the command-line flag names exactly (e.g.
 `lazy-import-preset`, not `lazy_import_preset`). `lazy-exclude-modules` and
 `exclude` must be lists of strings, `jobs` must be a positive integer (omit it
-for automatic parallelism), and `strict-typing` must be a boolean. Unknown keys
-or invalid values cause the runner to exit with status `2`.
+for automatic parallelism), and `strict-typing` and `prefer-absolute` must be
+booleans. Unknown keys or invalid values cause the runner to exit with status
+`2`.
 
 This table only configures the standalone runner. When running under flake8, use
 the flake8 options described below instead.
@@ -259,6 +261,24 @@ lazy-exclude-modules = numpy,pandas
 When the enclosing package can be inferred from its `__init__.py` files,
 relative and absolute names for the same module match. Recommendations keep the
 spelling of a matching entry in an existing `__lazy_modules__` declaration.
+
+## Absolute names for relative imports
+
+Use `--prefer-absolute` with `--format=lazy-modules` or `--apply=list`, `tuple`,
+or `set`. For example, in `src/example/cli.py`, `from .helpers import run` can
+generate the entry `"example.helpers"`. The import statement stays relative.
+
+```bash
+flake8-lazy --apply=list --prefer-absolute src/example/
+```
+
+Package discovery follows consecutive parent directories that contain an
+`__init__.py` file. It stops at the first directory without one, so it cannot
+infer namespace package prefixes. For an import that cannot be resolved from
+this chain, the runner falls back to a `__spec__.parent` expression.
+
+Set `prefer-absolute = true` in `[tool.flake8-lazy.standalone]` to enable this
+by default for a project.
 
 ## Type-checker-safe relative imports with `--strict-typing`
 
