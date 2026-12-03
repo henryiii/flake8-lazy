@@ -91,7 +91,7 @@ def test_collect_errors_for_file_respects_encoding_cookie(tmp_path: Path) -> Non
     sys.version_info < (3, 15),
     reason="Python 3.15 lazy import AST is required",
 )
-def test_process_single_file_native_mode_does_not_collect_native_fields(
+def test_process_single_file_native_mode_skips_native_recommendations(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "mod.py"
@@ -106,7 +106,7 @@ def test_process_single_file_native_mode_does_not_collect_native_fields(
     )
 
     assert analysis.has_native_lazy is False
-    assert analysis.native_modules == []
+    assert analysis.recommended_modules == []
 
 
 def test_deduplicate_paths_tolerates_missing_paths(tmp_path: Path) -> None:
@@ -494,6 +494,169 @@ def test_main_outputs_lazy_modules_format_for_relative_import(
         == f'{path}: __lazy_modules__ = [f"{{__spec__.parent}}.subpackage"]\n'
     )
     assert captured.err == ""
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_main_apply_preserves_handwritten_absolute_entries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    symlink: bool,
+) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    if symlink:
+        link = tmp_path / "link"
+        link.symlink_to(tmp_path, target_is_directory=True)
+        monkeypatch.syspath_prepend(str(link))
+        package = link / "pkg"
+    path = package / "mod.py"
+    source = (
+        '__lazy_modules__ = ["pkg.helpers"]\n'
+        "from .helpers import helper\n"
+        "\n"
+        "\n"
+        "def f():\n"
+        "    return helper\n"
+    )
+    path.write_text(source, encoding="utf-8")
+
+    _run_main_and_assert_no_output(["--apply=list", str(path)], capsys)
+    assert path.read_text(encoding="utf-8") == source
+    _run_main_and_assert_no_output(["--format=lazy-modules", str(path)], capsys)
+    assert collect_errors_for_file(path) == []
+
+
+def test_collect_errors_deduplicates_absolute_and_relative_imports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    path = package / "mod.py"
+    path.write_text(
+        "import pkg.sub as sub\nfrom .sub import helper\n", encoding="utf-8"
+    )
+
+    assert collect_errors_for_file(path) == [
+        (1, 0, "LZY102 module 'pkg.sub' should be listed in __lazy_modules__"),
+    ]
+
+
+def test_main_apply_native_keeps_both_import_spellings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    path = package / "mod.py"
+    path.write_text(
+        "import pkg.sub as sub\nfrom .sub import helper\n", encoding="utf-8"
+    )
+
+    _run_main_and_assert_no_output(["--apply=native", str(path)], capsys)
+    assert path.read_text(encoding="utf-8") == (
+        "lazy import pkg.sub as sub\nlazy from .sub import helper\n"
+    )
+
+
+@pytest.mark.parametrize("roots", [(), (".",), (".", "outer")])
+def test_main_apply_keeps_distinct_imports_in_namespace_package(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    roots: tuple[str, ...],
+) -> None:
+    package = tmp_path / "outer" / "pkg"
+    package.mkdir(parents=True)
+    path = package / "mod.py"
+    source = "from .helpers import local\nfrom pkg.helpers import external\n"
+    path.write_text(source, encoding="utf-8")
+    for root in roots:
+        monkeypatch.syspath_prepend(str(tmp_path / root))
+
+    expected = (
+        '__lazy_modules__ = ["pkg.helpers", f"{__spec__.parent}.helpers"]\n\n' + source
+    )
+    _run_main_and_assert_no_output(["--apply=list", str(path)], capsys)
+    assert path.read_text(encoding="utf-8") == expected
+
+
+def test_main_apply_corrects_extra_dot_in_relative_entry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    package = tmp_path / "pkg" / "sub"
+    package.mkdir(parents=True)
+    (package.parent / "__init__.py").touch()
+    (package / "__init__.py").touch()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    path = package / "mod.py"
+    path.write_text(
+        '__lazy_modules__ = [f"{__spec__.parent}..helpers"]\n'
+        "from ..helpers import run\n",
+        encoding="utf-8",
+    )
+
+    assert {message.split()[0] for _, _, message in collect_errors_for_file(path)} == {
+        "LZY102",
+        "LZY202",
+    }
+    _run_main_and_assert_no_output(["--apply=list", str(path)], capsys)
+    assert path.read_text(encoding="utf-8") == (
+        "__lazy_modules__ = [f\"{__spec__.parent.rsplit('.', 1)[0]}.helpers\"]\n"
+        "from ..helpers import run\n"
+    )
+    assert collect_errors_for_file(path) == []
+
+
+def test_absolute_lazy_declaration_after_relative_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    path = package / "mod.py"
+    path.write_text(
+        'from .helpers import helper\n__lazy_modules__ = ["pkg.helpers"]\n',
+        encoding="utf-8",
+    )
+
+    assert [message.split()[0] for _, _, message in collect_errors_for_file(path)] == [
+        "LZY204"
+    ]
+
+
+@pytest.mark.parametrize("noqa_line", [0, 1])
+def test_main_apply_noqa_suppresses_equivalent_imports(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    noqa_line: int,
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    path = package / "mod.py"
+    imports = ["import pkg.sub as sub", "from .sub import helper", "import pandas"]
+    imports[noqa_line] += "  # noqa: LZY102"
+    source = "\n".join([*imports, ""])
+    path.write_text(source, encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="1"):
+        main(["--format=lazy-modules", str(path)])
+    assert capsys.readouterr().out == f'{path}: __lazy_modules__ = ["pandas"]\n'
+    _run_main_and_assert_no_output(["--apply=list", str(path)], capsys)
+    assert path.read_text(encoding="utf-8") == (
+        f'__lazy_modules__ = ["pandas"]\n\n{source}'
+    )
+    assert collect_errors_for_file(path) == []
 
 
 def test_main_outputs_lazy_modules_format_for_multilevel_relative_import(

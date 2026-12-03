@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["ast", "pathlib"]
+__lazy_modules__ = ["ast", "importlib.util", "pathlib"]
 
 import ast
 import sys
+from importlib.util import resolve_name
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Self
 
 __all__ = [
     "FStringModule",
@@ -27,6 +32,7 @@ __all__ = [
     "relative_import_package_name",
     "relative_parent_expression",
     "relative_parent_level",
+    "resolve_module_name",
     "version_guard_excludes_315_plus",
 ]
 
@@ -197,7 +203,15 @@ class FStringModule(str):
     quoted entries come before f-strings (see GH-97).
     """
 
-    __slots__ = ()
+    __slots__ = ("level", "suffix")
+    level: int
+    suffix: str
+
+    def __new__(cls, template: str, level: int = 0, suffix: str = "") -> Self:
+        entry = super().__new__(cls, template)
+        entry.level = level
+        entry.suffix = suffix
+        return entry
 
     def __repr__(self) -> str:
         return format_module_literal(self)
@@ -225,9 +239,18 @@ def relative_import_package_name(
     parent_expression = relative_parent_expression(
         level=level, strict_typing=strict_typing
     )
-    if module is None:
-        return FStringModule(f"{{{parent_expression}}}")
-    return FStringModule(f"{{{parent_expression}}}.{module}")
+    suffix = f".{module}" if module else ""
+    return FStringModule(f"{{{parent_expression}}}{suffix}", level, suffix)
+
+
+def resolve_module_name(module: str, containing_package: str) -> str:
+    """Resolve a relative entry if its containing package is known."""
+    if containing_package and isinstance(module, FStringModule) and module.level > 0:
+        try:
+            return resolve_name("." * module.level, containing_package) + module.suffix
+        except ImportError:
+            pass
+    return module
 
 
 def _is_spec_parent(node: ast.AST) -> bool:
@@ -307,27 +330,26 @@ def parse_relative_lazy_module(
             return None
 
 
-def containing_package_prefixes(filename: str | Path | None) -> set[str]:
+def containing_package_prefixes(filename: str | Path | None) -> tuple[str, ...]:
     """Return enclosing package names for a file based on ``__init__.py`` parents."""
     if filename is None:
-        return set()
+        return ()
 
     path = Path(filename)
     if path.name in {"-", "stdin"}:
-        return set()
+        return ()
 
-    current_dir = path.parent
     package_parts: list[str] = []
-    while (current_dir / "__init__.py").is_file():
-        package_parts.insert(0, current_dir.name)
-        parent_dir = current_dir.parent
-        if parent_dir == current_dir:
+    for directory in path.resolve().parents:
+        name = directory.name
+        if not name.isidentifier() or not (directory / "__init__.py").is_file():
             break
-        current_dir = parent_dir
+        package_parts.append(name)
+    package_parts.reverse()
 
-    return {
+    return tuple(
         ".".join(package_parts[:index]) for index in range(1, len(package_parts) + 1)
-    }
+    )
 
 
 def package_for_import_from(

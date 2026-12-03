@@ -256,6 +256,10 @@ When using flake8 directly, add the option to your `.flake8` or `setup.cfg`:
 lazy-exclude-modules = numpy,pandas
 ```
 
+When the enclosing package can be inferred from its `__init__.py` files,
+relative and absolute names for the same module match. Recommendations keep the
+spelling of a matching entry in an existing `__lazy_modules__` declaration.
+
 ## Type-checker-safe relative imports with `--strict-typing`
 
 A relative import that reaches more than one package level up is recorded as
