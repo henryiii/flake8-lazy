@@ -93,31 +93,32 @@ def collect_unused_lazy_modules(info: ModuleInfo) -> list[tuple[str, int, int]]:
     """Return modules listed in ``__lazy_modules__`` that are never imported."""
     # PEP 810 matching is exact: importing ``a.b`` does not use an ``a`` entry.
     imported_packages = {
-        imp.package for imp in _eager_imports(info) if imp.package is not None
+        info.absolute_name(imp.package)
+        for imp in _eager_imports(info)
+        if imp.package is not None
     }
     unused: list[tuple[str, int, int]] = []
     for assignment in info.static_lazy_assignments:
         unused.extend(
             (module, assignment.lineno, assignment.col_offset)
             for module in assignment.modules
-            if module not in imported_packages
-            if module not in info.enclosing_packages
+            if (name := info.absolute_name(module)) not in imported_packages
+            if name not in info.enclosing_packages
         )
     return unused
 
 
-def _collect_duplicate_modules(modules: list[str]) -> list[str]:
+def _collect_duplicate_modules(info: ModuleInfo, modules: list[str]) -> list[str]:
     """Return duplicate module names preserving first duplicate appearance order."""
     duplicates: list[str] = []
     seen: set[str] = set()
     seen_duplicates: set[str] = set()
     for module in modules:
-        if module in seen:
-            if module not in seen_duplicates:
-                duplicates.append(module)
-                seen_duplicates.add(module)
-            continue
-        seen.add(module)
+        name = info.absolute_name(module)
+        if name in seen and name not in seen_duplicates:
+            duplicates.append(module)
+            seen_duplicates.add(name)
+        seen.add(name)
     return duplicates
 
 
@@ -127,7 +128,7 @@ def collect_duplicate_lazy_modules(info: ModuleInfo) -> list[tuple[str, int, int
     for assignment in info.static_lazy_assignments:
         duplicated.extend(
             (module, assignment.lineno, assignment.col_offset)
-            for module in _collect_duplicate_modules(assignment.modules)
+            for module in _collect_duplicate_modules(info, assignment.modules)
         )
     return duplicated
 
@@ -167,10 +168,13 @@ def _unique_lazy_binding_packages(
     seen: set[str] = set()
     for binding in _lazy_imports(info):
         package = binding.package
-        if package is None or package in seen or not include(package):
+        if package is None:
+            continue
+        name = info.absolute_name(package)
+        if name in seen or not include(name):
             continue
         result.append((package, binding.lineno, binding.col_offset))
-        seen.add(package)
+        seen.add(name)
     return result
 
 
@@ -187,7 +191,9 @@ def collect_redundant_lazy_declarations(
 def collect_mixed_lazy_eager_imports(info: ModuleInfo) -> list[tuple[str, int, int]]:
     """Return modules imported both eagerly and lazily (LZY303)."""
     eager_packages = {
-        imp.package for imp in _eager_imports(info) if imp.package is not None
+        info.absolute_name(imp.package)
+        for imp in _eager_imports(info)
+        if imp.package is not None
     }
     if not eager_packages:
         return []
@@ -243,12 +249,11 @@ class _RecommendationPolicy:
     blocked_packages: set[str]
     blocked_trees: frozenset[str]
 
-    def should_skip(self, package: str, *, seen_packages: set[str]) -> bool:
+    def should_skip(self, package: str) -> bool:
         return (
             package == "__future__"
             or package in self.excluded_packages
             or package in self.blocked_packages
-            or package in seen_packages
             or self._in_blocked_tree(package)
         )
 
@@ -271,27 +276,27 @@ def _collect_recommended_lazy_entries(
     guard_names = info.type_checking_guard_names
     non_lazy_names = set(_compute_non_lazy_names(bindings, info.runtime_names))
     guard_packages: set[str] = {
-        package
+        info.absolute_name(package)
         for binding in bindings
         if (package := binding.package) is not None
         if binding.bound_name in guard_names
     }
     non_lazy_packages: set[str] = {
-        package
+        info.absolute_name(package)
         for binding in bindings
         if (package := binding.package) is not None
         if _is_binding_accessed(binding, non_lazy_names, info.runtime_attribute_paths)
     }
     side_effect_packages = set(info.side_effect_only_packages)
     guarded_packages = {
-        package
+        info.absolute_name(package)
         for imp in info.imports
         if (package := imp.package) is not None
         if imp.is_guarded and not imp.is_lazy
     }
     # A guarded import only blocks a package that is never imported unguarded.
     unguarded_packages = {
-        package
+        info.absolute_name(package)
         for binding in bindings
         if (package := binding.package) is not None
         if not binding.is_guarded
@@ -315,15 +320,13 @@ def _collect_recommended_lazy_entries(
     )
 
     recommended: list[tuple[str, int, int]] = []
-    seen_packages: set[str] = set()
     for binding in bindings:
         package = binding.package
         if package is None:
             continue
-        if policy.should_skip(package, seen_packages=seen_packages):
+        if policy.should_skip(info.absolute_name(package)):
             continue
         recommended.append((package, binding.lineno, binding.col_offset))
-        seen_packages.add(package)
 
     return recommended
 
@@ -335,10 +338,12 @@ def collect_recommended_lazy_modules(
 ) -> list[str]:
     """Return a sorted ``__lazy_modules__`` recommendation for ``info``."""
     return sorted(
-        package
-        for package, _lineno, _col in _collect_recommended_lazy_entries(
-            info, always_imported=always_imported
-        )
+        {
+            package
+            for package, _lineno, _col in _collect_recommended_lazy_entries(
+                info, always_imported=always_imported
+            )
+        }
     )
 
 
@@ -347,44 +352,22 @@ def collect_missing_lazy_modules(
     *,
     always_imported: frozenset[str] = ALWAYS_IMPORTED_DEFAULT,
 ) -> list[tuple[str, int, int]]:
-    """Return lazy-capable packages missing from ``__lazy_modules__``."""
+    """Return each recommended import missing from ``__lazy_modules__``."""
     if info.has_dynamic_lazy_modules:
         return []
-    lazy_modules = info.lazy_packages
+    lazy_packages = info.lazy_packages
     return [
         (package, lineno, col_offset)
         for package, lineno, col_offset in _collect_recommended_lazy_entries(
             info, always_imported=always_imported
         )
-        if package not in lazy_modules
+        if info.absolute_name(package) not in lazy_packages
     ]
 
 
 # ---------------------------------------------------------------------------
 # Semantic diagnostics (LZY4xx)
 # ---------------------------------------------------------------------------
-
-
-def _check_binding_unnecessary(
-    binding: ImportInfo,
-    strict_names: frozenset[str],
-    strict_attribute_paths: frozenset[str],
-    seen_packages: set[str],
-    *,
-    require_lazy_package: bool,
-    lazy_packages: set[str],
-) -> bool:
-    """Return True if the binding represents an unnecessarily lazy import."""
-    package = binding.package
-    if package is None:
-        return False
-    if package == "__future__":
-        return False
-    if require_lazy_package and package not in lazy_packages:
-        return False
-    if not _is_binding_accessed(binding, strict_names, strict_attribute_paths):
-        return False
-    return package not in seen_packages
 
 
 def collect_unnecessary_lazy_imports(
@@ -401,19 +384,17 @@ def collect_unnecessary_lazy_imports(
         (binding, False) for binding in _lazy_imports(info)
     ]
     for binding, require_lazy_package in candidates:
-        if _check_binding_unnecessary(
-            binding,
-            strict_names,
-            strict_attribute_paths,
-            seen_packages,
-            require_lazy_package=require_lazy_package,
-            lazy_packages=lazy_packages,
+        package = binding.package
+        if package is None or package == "__future__":
+            continue
+        name = info.absolute_name(package)
+        if name in seen_packages or (
+            require_lazy_package and name not in lazy_packages
         ):
-            package = binding.package
-            if package is None:
-                continue
+            continue
+        if _is_binding_accessed(binding, strict_names, strict_attribute_paths):
             unnecessary.append((package, binding.lineno, binding.col_offset))
-            seen_packages.add(package)
+            seen_packages.add(name)
 
     return unnecessary
 
@@ -427,18 +408,20 @@ def collect_enclosing_lazy_modules(
     enclosing_packages = info.loaded_enclosing_packages
 
     for module, lineno, col_offset in info.lazy_module_entries:
-        if module not in enclosing_packages or module in seen_modules:
+        name = info.absolute_name(module)
+        if name not in enclosing_packages or name in seen_modules:
             continue
         enclosing_lazy_modules.append((module, lineno, col_offset))
-        seen_modules.add(module)
+        seen_modules.add(name)
 
     for binding in _lazy_imports(info):
         package = binding.package
         if package is None:
             continue
-        if package not in enclosing_packages or package in seen_modules:
+        name = info.absolute_name(package)
+        if name not in enclosing_packages or name in seen_modules:
             continue
         enclosing_lazy_modules.append((package, binding.lineno, binding.col_offset))
-        seen_modules.add(package)
+        seen_modules.add(name)
 
     return enclosing_lazy_modules

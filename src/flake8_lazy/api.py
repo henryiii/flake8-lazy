@@ -56,7 +56,6 @@ _NOQA_RE = re.compile(r"#\s*noqa(?:\s*:\s*([^\n]*))?", re.IGNORECASE)
 class _FileAnalysis:
     recommended_modules: list[str]
     declared_modules: list[str] | None
-    native_modules: list[str]
     is_dynamic: bool
     has_native_lazy: bool
     errors: list[tuple[int, int, str]]
@@ -92,39 +91,54 @@ def _process_single_file(
         native_modules = collect_native_lazy_modules(info)
 
     noqa_map = _build_noqa_map(source)
+    suppressed = _suppressed_lazy_modules(info, always_imported, noqa_map)
     errors: list[tuple[int, int, str]] = []
     if include_errors:
         errors = _filter_noqa_errors(
-            build_diagnostics(info, always_imported=always_imported), noqa_map
+            build_diagnostics(
+                info, always_imported=always_imported, suppressed_modules=suppressed
+            ),
+            noqa_map,
         )
 
     recommended_modules = collect_recommended_lazy_modules(
         info,
         always_imported=always_imported,
     )
-    if noqa_map:
-        # A module whose LZY101/LZY102 is silenced by a noqa comment must not be
-        # added back by ``--apply`` or ``--format=lazy-modules``.
-        suppressed = {
-            module
-            for module, lineno, _col in collect_missing_lazy_modules(
-                info, always_imported=always_imported
-            )
-            if _is_noqa_suppressed(noqa_map, lineno, lazy_module_error_code(module))
-        }
+    if suppressed:
         recommended_modules = [
-            module for module in recommended_modules if module not in suppressed
+            module
+            for module in recommended_modules
+            if info.absolute_name(module) not in suppressed
         ]
+
+    recommended_modules.extend(native_modules)
+    if apply_mode in {None, "list", "tuple", "set"}:
+        recommended_modules = _static_module_names(info, recommended_modules)
 
     return path, _FileAnalysis(
         recommended_modules=recommended_modules,
         declared_modules=declared_modules,
-        native_modules=native_modules,
         is_dynamic=is_dynamic,
         has_native_lazy=has_native_lazy,
         errors=errors,
         settings=settings,
     )
+
+
+def _static_module_names(info: ModuleInfo, modules: list[str]) -> list[str]:
+    """Return sorted entries, deduplicated by absolute name.
+
+    Keep the spelling of matching entries in the last ``__lazy_modules__`` assignment.
+    """
+    declared: dict[str, str] = {}
+    for module in info.declared_lazy_modules or ():
+        declared.setdefault(info.absolute_name(module), module)
+    names: dict[str, str] = {}
+    for module in sorted(modules):
+        name = info.absolute_name(module)
+        names.setdefault(name, declared.get(name, module))
+    return sorted(names.values())
 
 
 def _prepare_file_analysis(
@@ -231,6 +245,23 @@ def _filter_noqa_errors(
     ]
 
 
+def _suppressed_lazy_modules(
+    info: ModuleInfo,
+    always_imported: frozenset[str],
+    noqa_map: dict[int, set[str] | None],
+) -> frozenset[str]:
+    """Return the names of missing modules silenced on any eligible import."""
+    if not noqa_map:
+        return frozenset()
+    return frozenset(
+        info.absolute_name(module)
+        for module, lineno, _col in collect_missing_lazy_modules(
+            info, always_imported=always_imported
+        )
+        if _is_noqa_suppressed(noqa_map, lineno, lazy_module_error_code(module))
+    )
+
+
 def collect_errors_for_file(
     path: str | Path,
     *,
@@ -249,10 +280,13 @@ def collect_errors_for_file(
         exclude_modules=exclude_modules,
         strict_typing=strict_typing,
     )
-    errors = build_diagnostics(info, always_imported=always_imported)
-    if not errors:
-        return []
-    return _filter_noqa_errors(errors, _build_noqa_map(source))
+    noqa_map = _build_noqa_map(source)
+    errors = build_diagnostics(
+        info,
+        always_imported=always_imported,
+        suppressed_modules=_suppressed_lazy_modules(info, always_imported, noqa_map),
+    )
+    return _filter_noqa_errors(errors, noqa_map)
 
 
 def collect_recommended_lazy_modules_for_file(
@@ -262,7 +296,10 @@ def collect_recommended_lazy_modules_for_file(
     exclude_modules: frozenset[str] = frozenset(),
     strict_typing: bool = False,
 ) -> list[str]:
-    """Return a sorted ``__lazy_modules__`` recommendation for a file."""
+    """Return a sorted ``__lazy_modules__`` recommendation for a file.
+
+    Matching entries in the file's declaration keep their spelling.
+    """
     if import_preset not in IMPORT_PRESETS:
         valid = ", ".join(sorted(IMPORT_PRESETS))
         msg = f"invalid import_preset {import_preset!r}; choose from: {valid}"
@@ -273,7 +310,8 @@ def collect_recommended_lazy_modules_for_file(
         exclude_modules=exclude_modules,
         strict_typing=strict_typing,
     )
-    return collect_recommended_lazy_modules(info, always_imported=always_imported)
+    modules = collect_recommended_lazy_modules(info, always_imported=always_imported)
+    return _static_module_names(info, modules)
 
 
 def collect_native_lazy_modules_for_file(path: str | Path) -> list[str]:

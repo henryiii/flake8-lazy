@@ -95,12 +95,20 @@ def _format_diagnostic(
 
 
 def _missing_lazy_module_diagnostics(
-    info: ModuleInfo, *, always_imported: frozenset[str]
+    info: ModuleInfo,
+    *,
+    always_imported: frozenset[str],
+    suppressed_modules: frozenset[str],
 ) -> list[tuple[int, int, str]]:
     diagnostics: list[tuple[int, int, str]] = []
+    seen_packages = set(suppressed_modules)
     for module, lineno, col_offset in collect_missing_lazy_modules(
         info, always_imported=always_imported
     ):
+        name = info.absolute_name(module)
+        if name in seen_packages:
+            continue
+        seen_packages.add(name)
         code = lazy_module_error_code(module)
         diagnostics.append(_format_diagnostic(code, lineno, col_offset, module=module))
     return diagnostics
@@ -162,11 +170,14 @@ def _semantic_lazy_diagnostics(info: ModuleInfo) -> list[tuple[int, int, str]]:
 
 
 def build_diagnostics(
-    info: ModuleInfo, *, always_imported: frozenset[str]
+    info: ModuleInfo,
+    *,
+    always_imported: frozenset[str],
+    suppressed_modules: frozenset[str] = frozenset(),
 ) -> list[tuple[int, int, str]]:
     """Return all ``(lineno, col_offset, "CODE message")`` diagnostics for ``info``."""
     diagnostics = _missing_lazy_module_diagnostics(
-        info, always_imported=always_imported
+        info, always_imported=always_imported, suppressed_modules=suppressed_modules
     )
     diagnostics += _lazy_module_validation_diagnostics(info)
     diagnostics += _lazy_keyword_diagnostics(info)

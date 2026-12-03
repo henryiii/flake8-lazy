@@ -53,6 +53,7 @@ from ._ast_helpers import (
     package_for_import_from,
     parse_lazy_module_list,
     parse_relative_lazy_module,
+    resolve_module_name,
     version_guard_excludes_315_plus,
 )
 from ._model import ImportInfo, LazyAssignment, ModuleInfo
@@ -71,8 +72,9 @@ __all__ = [
 class _ModuleInfoBuilder(ast.NodeVisitor):
     """Collect everything the lazy-import checks need in a single pass."""
 
-    def __init__(self, *, strict_typing: bool = False) -> None:
+    def __init__(self, *, strict_typing: bool, containing_package: str) -> None:
         self._strict_typing = strict_typing
+        self._containing_package = containing_package
         self._scope_depth = 0
         self._function_depth = 0
         self._annotation_depth = 0
@@ -184,7 +186,7 @@ class _ModuleInfoBuilder(ast.NodeVisitor):
             self.imported_before.update(alias.name for alias in node.names)
         elif node.module != "__future__":
             self.imported_before.update(
-                package
+                resolve_module_name(package, self._containing_package)
                 for alias in node.names
                 if (
                     package := package_for_import_from(
@@ -236,7 +238,11 @@ class _ModuleInfoBuilder(ast.NodeVisitor):
                 LazyAssignment(modules, node.lineno, node.col_offset)
             )
             self.declared = modules
-            if any(module in self.imported_before for module in modules):
+            if any(
+                resolve_module_name(module, self._containing_package)
+                in self.imported_before
+                for module in modules
+            ):
                 self.late_locations.append((node.lineno, node.col_offset))
 
     # -- scopes --------------------------------------------------------------
@@ -456,7 +462,11 @@ def build_module_info(
     strict_typing: bool = False,
 ) -> ModuleInfo:
     """Walk ``tree`` once and return the collected :class:`ModuleInfo`."""
-    builder = _ModuleInfoBuilder(strict_typing=strict_typing)
+    enclosing_packages = containing_package_prefixes(filename)
+    containing_package = enclosing_packages[-1] if enclosing_packages else ""
+    builder = _ModuleInfoBuilder(
+        strict_typing=strict_typing, containing_package=containing_package
+    )
     builder.visit(tree)
 
     all_loaded = frozenset(builder.all_loaded)
@@ -487,7 +497,8 @@ def build_module_info(
         all_loaded_names=all_loaded,
         type_checking_guard_names=frozenset(builder.guard_names),
         side_effect_only_packages=side_effect_only,
-        enclosing_packages=frozenset(containing_package_prefixes(filename)),
+        enclosing_packages=frozenset(enclosing_packages),
+        containing_package=containing_package,
     )
 
 

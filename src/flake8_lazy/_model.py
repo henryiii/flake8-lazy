@@ -8,7 +8,11 @@ this model — no further AST traversal).  They hold plain data only, so a
 
 from __future__ import annotations
 
+__lazy_modules__ = [f"{__spec__.parent}._ast_helpers"]
+
 from dataclasses import dataclass, field
+
+from ._ast_helpers import resolve_module_name
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +90,10 @@ class ModuleInfo:
     type_checking_guard_names: frozenset[str]
     side_effect_only_packages: frozenset[str]
     enclosing_packages: frozenset[str] = field(default_factory=frozenset)
+    containing_package: str = ""
+
+    def absolute_name(self, module: str) -> str:
+        return resolve_module_name(module, self.containing_package)
 
     @property
     def loaded_enclosing_packages(self) -> frozenset[str]:
@@ -94,10 +102,16 @@ class ModuleInfo:
         They are always loaded before this file, but ``from pkg import name``
         still defers the attribute fetch, which can load a submodule.
         """
-        from_imported = {imp.package for imp in self.imports if imp.is_from_import}
+        from_imported = {
+            self.absolute_name(imp.package)
+            for imp in self.imports
+            if imp.is_from_import and imp.package is not None
+        }
         return self.enclosing_packages - from_imported
 
     @property
     def lazy_packages(self) -> set[str]:
         """Statically-declared ``__lazy_modules__`` values (last assignment)."""
-        return set(self.declared_lazy_modules or ())
+        return {
+            self.absolute_name(module) for module in self.declared_lazy_modules or ()
+        }

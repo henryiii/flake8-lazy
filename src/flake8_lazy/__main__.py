@@ -421,17 +421,12 @@ def _rewrite_file(
     ):
         return analysis
 
-    effective_modules = analysis.recommended_modules
-    if analysis.native_modules:
-        effective_modules = sorted(
-            set(analysis.recommended_modules) | set(analysis.native_modules)
-        )
     file_line_length, file_strict_typing = _rewrite_options(
         analysis, line_length=line_length, strict_typing=strict_typing
     )
     apply_lazy_modules(
         path,
-        effective_modules,
+        analysis.recommended_modules,
         mode=apply_mode,
         line_length=file_line_length,
         strict_typing=file_strict_typing,

@@ -246,6 +246,10 @@ no-op once the module set is correct and does not fight a single-quote
 formatter; new assignments use double quotes. The command exits with status code
 `1` if any error is found.
 
+When the enclosing package can be inferred from its `__init__.py` files,
+relative and absolute names for the same module match. Recommendations keep the
+spelling of a matching entry in an existing `__lazy_modules__` declaration.
+
 To skip modules in recommendations, use these options. They also work under
 flake8 and in `[tool.flake8-lazy.standalone]` in `pyproject.toml`:
 
