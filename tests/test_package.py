@@ -645,6 +645,27 @@ import zoneinfo
     )
 
 
+@pytest.mark.parametrize(
+    "target", ["fractions.Fraction.tag", "mapping[fractions.Fraction]"]
+)
+@pytest.mark.parametrize("value", ["", " = 42"])
+def test_checker_counts_annotated_assignment_target_loads(
+    target: str, value: str
+) -> None:
+    tree = ast.parse(
+        "from __future__ import annotations\n"
+        "import fractions\n"
+        "import uuid\n"
+        "mapping = {}\n"
+        f"{target}: uuid.UUID{value}\n"
+    )
+    checker = LazyImportChecker(tree=tree, filename="example.py")
+
+    assert [error[2] for error in checker.run(always_imported=frozenset())] == [
+        "LZY101 stdlib module 'uuid' should be listed in __lazy_modules__"
+    ]
+
+
 def test_checker_emits_lzy102_for_missing_third_party_module() -> None:
     tree = ast.parse(
         """
