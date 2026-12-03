@@ -161,6 +161,8 @@ Thumbs.db
 # Lockfiles
 *.lock
 *.pylock
+# The GitHub Actions lockfile is checked in
+!.github/workflows/actions.lock
 
 # ClaudeCode doesn't respect AGENTS.md, so ignore a symlink here
 CLAUDE.md
