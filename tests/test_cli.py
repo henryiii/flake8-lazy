@@ -1173,6 +1173,23 @@ def test_main_apply_list_mode_converts_native_lazy_import(
     sys.version_info < (3, 15),
     reason="Python 3.15 lazy import AST is required",
 )
+@pytest.mark.parametrize("statement", ["import numpy", "from numpy import array"])
+def test_main_apply_list_mode_converts_continued_native_import(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], statement: str
+) -> None:
+    path = tmp_path / "mod.py"
+    path.write_text(f"lazy \\\n    {statement}  # keep\n", encoding="utf-8")
+
+    _run_main_and_assert_no_output(["--apply=list", str(path)], capsys)
+    result = path.read_text(encoding="utf-8")
+    ast.parse(result)
+    assert result == f'__lazy_modules__ = ["numpy"]\n\n{statement}  # keep\n'
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 15),
+    reason="Python 3.15 lazy import AST is required",
+)
 def test_main_apply_set_mode_converts_native_lazy_import(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
