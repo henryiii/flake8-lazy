@@ -210,6 +210,8 @@ class _ModuleInfoBuilder(ast.NodeVisitor):
             self._handle_lazy_modules(node)
         if node.value is not None:
             self.visit(node.value)
+        # Attribute and subscript targets evaluate their operands without a value.
+        self.visit(node.target)
         self._visit_annotation(node.annotation)
 
     def _handle_lazy_modules(self, node: ast.Assign | ast.AnnAssign) -> None:
