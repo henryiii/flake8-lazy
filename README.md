@@ -274,17 +274,49 @@ instructions.
 
 ### Why is this not in Ruff?
 
-It's really new, and it's a bit complex. Maybe someday it will be? :)
+It's a bit complex. Maybe someday it will be? :)
 
 ### It's missing something!
 
-Open an issue! If it's clear and detailed and in-scope, I might even be able to
-assign it to copilot!
+Open an issue!
+
+### Does anyone use it?
+
+Yes! A number of projects use flake8-lazy through pre-commit / prek, including:
+
+- [build](https://github.com/pypa/build)
+- [check-sdist](https://github.com/henryiii/check-sdist)
+- [cibuildwheel](https://github.com/pypa/cibuildwheel)
+- [devpi-process](https://github.com/tox-dev/devpi-process)
+- [filelock](https://github.com/tox-dev/filelock)
+- [hist](https://github.com/scikit-hep/hist)
+- [manylinux-timeline](https://github.com/mayeut/manylinux-timeline)
+- [Meltano SDK](https://github.com/meltano/sdk)
+- [MQT Core](https://github.com/munich-quantum-toolkit/core)
+- [nab](https://github.com/notatallshaw/nab)
+- [nox](https://github.com/wntrblm/nox)
+- [packaging](https://github.com/pypa/packaging)
+- [pep600_compliance](https://github.com/mayeut/pep600_compliance)
+- [pipdeptree](https://github.com/tox-dev/pipdeptree)
+- [pipx](https://github.com/pypa/pipx)
+- [platformdirs](https://github.com/tox-dev/platformdirs)
+- [plumbum](https://github.com/tomerfiliba/plumbum)
+- [pypi-changes](https://github.com/gaborbernat/pypi-changes)
+- [pyproject-api](https://github.com/tox-dev/pyproject-api)
+- [python-discovery](https://github.com/tox-dev/python-discovery)
+- [scikit-build-core](https://github.com/scikit-build/scikit-build-core)
+- [tox](https://github.com/tox-dev/tox)
+- [tox-ini-fmt](https://github.com/tox-dev/tox-ini-fmt)
+- [turbohtml](https://github.com/tox-dev/turbohtml)
+- [uproot-browser](https://github.com/scikit-hep/uproot-browser)
+- [virtualenv](https://github.com/pypa/virtualenv)
+
+If you use flake8-lazy and your project has 10+ GitHub stars, feel free to add
+it with a PR!
 
 ## Acknowledgements
 
-[GitHub Copilot](https://github.com/features/copilot) in VS Code was used to
-help develop this package. The
+The
 [Scientific Python Development Guide](https://learn.scientific-python.org/development/)
 template was used as a starting point.
 
