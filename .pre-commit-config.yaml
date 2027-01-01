@@ -7,7 +7,7 @@ exclude: ^.cruft.json|.copier-answers.yml$
 
 repos:
   - repo: https://github.com/adamchainz/blacken-docs
-    rev: "fda77690955e9b63c6687d8806bafd56a526e45f" # frozen: 1.20.0
+    rev: "a4325452c78e8296e792485f8d447ead5d9f8f09" # frozen: 1.21.0
     hooks:
       - id: blacken-docs
         additional_dependencies: [black==26.*]
@@ -36,21 +36,21 @@ repos:
       - id: rst-inline-touching-normal
 
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: "c035d5c3fc2ce295b961030061d09de67d9203dc" # frozen: v3.10.1
+    rev: "95bfc3e4fe1aaeb838617a6f0c949684b2b84e91" # frozen: v3.10.3
     hooks:
       - id: prettier
         types_or: [yaml, markdown, html, css, scss, javascript, json]
         args: [--prose-wrap=always]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: "9026c9127e153371d7a78dfcb0c45ae2046a3d10" # frozen: v0.17.6
+    rev: "580f4ecf88124e8226fb96231fe92f115d14b339" # frozen: v0.17.8
     hooks:
       - id: ruff-check
         args: ["--fix"]
       - id: ruff-format
 
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: "ad26ebfa797fcb9b8f83275937c1c1d6e126719c" # frozen: v2.4.1
+    rev: "43728187883193f21b390f1d150b9e4c032f167a" # frozen: v2.5.0
     hooks:
       - id: mypy
         files: src|tests|noxfile.py
@@ -60,7 +60,7 @@ repos:
           - pytest
 
   - repo: https://github.com/facebook/pyrefly-pre-commit
-    rev: "95eff61583d065b816a6e090ebba646a841e0349" # frozen: 1.5.0
+    rev: "e75cb0d2b7ba6fb6f774954f08f6e2a45dc6cf1d" # frozen: 1.5.3
     hooks:
       - id: pyrefly-check
         pass_filenames: false
@@ -72,7 +72,7 @@ repos:
       - id: codespell
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: "745eface02aef23e168a8afb6b5737818efbea95" # frozen: v0.11.0.1
+    rev: "8dc88d495a00d8777322d609d3bbeb32fe16bfda" # frozen: v0.12.0.1
     hooks:
       - id: shellcheck
 
@@ -91,7 +91,7 @@ repos:
         additional_dependencies: ["validate-pyproject-schema-store[all]"]
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: "a76b92851fc9eede9f9bc4073eb55202f34eb0df" # frozen: 0.39.0
+    rev: "5cd68003238a7d47422b94d96a5fa492667cc92c" # frozen: 0.40.0
     hooks:
       - id: check-dependabot
       - id: check-github-workflows
